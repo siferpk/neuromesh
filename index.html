@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Neuromesh — LIF Network Monitor v3.0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #04070c;
+    --surface: #0a0f18;
+    --surface-raised: #111a2b;
+    --border: #162036;
+    --border-hover: #1f3255;
+    --text-dim: #3d5a7a;
+    --text-mid: #6b8fb0;
+    --text: #9bbcd8;
+    --text-bright: #d6e8f5;
+    --accent-cyan: #00d4ff;
+    --accent-green: #00e5a0;
+    --accent-amber: #ffaa33;
+    --accent-red: #ff4d6d;
+    --accent-violet: #c77dff;
+    --accent-indigo: #5c7cfa;
+    --glow-cyan: rgba(0,212,255,0.35);
+    --glow-green: rgba(0,229,160,0.35);
+    --glow-amber: rgba(255,170,51,0.35);
+    --glow-red: rgba(255,77,109,0.35);
+    --glow-violet: rgba(199,125,255,0.35);
+    --node-colors: #00d4ff, #00e5a0, #ffaa33, #ff4d6d, #c77dff;
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+    --shadow-md: 0 4px 16px rgba(0,0,0,0.4);
+    --shadow-glow-cyan: 0 0 20px var(--glow-cyan);
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Inter', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Scanline & vignette overlays */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px, transparent 2px,
+      rgba(0,0,0,0.12) 2px, rgba(0,0,0,0.12) 3px
+    );
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.6;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at 50% 40%, transparent 50%, rgba(0,0,0,0.6) 100%);
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  header {
+    position: relative;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #0d1525 0%, var(--bg) 100%);
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 14px;
+  }
+  .logo-mark {
+    width: 36px; height: 36px;
+    border: 1.5px solid var(--accent-cyan);
+    border-radius: var(--radius-sm);
+    display: grid; place-items: center;
+    box-shadow: 0 0 14px rgba(0,212,255,0.2), inset 0 0 10px rgba(0,212,255,0.08);
+    animation: pulseMark 3s ease-in-out infinite;
+  }
+  @keyframes pulseMark {
+    0%,100% { box-shadow: 0 0 10px rgba(0,212,255,0.15), inset 0 0 8px rgba(0,212,255,0.05); }
+    50% { box-shadow: 0 0 22px rgba(0,212,255,0.35), inset 0 0 14px rgba(0,212,255,0.12); }
+  }
+  .logo-mark svg { width: 20px; height: 20px; }
+  .logo-text {
+    font-family: var(--font-sans);
+    font-weight: 700; font-size: 15px;
+    letter-spacing: 4px; color: var(--text-bright);
+  }
+  .logo-sub {
+    font-family: var(--font-mono);
+    font-size: 9px; letter-spacing: 3px;
+    color: var(--text-dim); margin-top: 2px;
+  }
+
+  .status-bar {
+    display: flex; gap: 28px; align-items: center;
+  }
+  .status-item {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 3px;
+  }
+  .status-label {
+    font-family: var(--font-mono);
+    font-size: 8px; letter-spacing: 2px;
+    color: var(--text-dim); text-transform: uppercase;
+  }
+  .status-value {
+    font-family: var(--font-mono);
+    font-size: 12px; letter-spacing: 1px;
+    color: var(--accent-green); font-weight: 500;
+  }
+  .status-value.warn { color: var(--accent-amber); }
+  .status-value.alert { color: var(--accent-red); }
+  .blink { animation: blink 1.2s step-end infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  .ctrl-row {
+    position: relative; z-index: 50;
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(6,10,16,0.8);
+    backdrop-filter: blur(8px);
+  }
+
+  button {
+    font-family: var(--font-mono);
+    font-size: 10px; font-weight: 500;
+    letter-spacing: 1.5px;
+    padding: 7px 18px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    border: 1px solid;
+    transition: all 0.2s ease;
+    text-transform: uppercase;
+    background: transparent;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  button:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+
+  .btn-run {
+    border-color: rgba(0,229,160,0.4);
+    color: var(--accent-green);
+    background: rgba(0,229,160,0.06);
+  }
+  .btn-run:hover, .btn-run.active {
+    background: rgba(0,229,160,0.15);
+    box-shadow: 0 0 18px rgba(0,229,160,0.25);
+    transform: translateY(-1px);
+  }
+  .btn-pause {
+    border-color: rgba(255,170,51,0.4);
+    color: var(--accent-amber);
+    background: rgba(255,170,51,0.06);
+  }
+  .btn-pause:hover {
+    background: rgba(255,170,51,0.15);
+    box-shadow: 0 0 14px rgba(255,170,51,0.2);
+    transform: translateY(-1px);
+  }
+  .btn-step {
+    border-color: rgba(0,212,255,0.35);
+    color: var(--accent-cyan);
+    background: rgba(0,212,255,0.05);
+  }
+  .btn-step:hover:not(:disabled) {
+    background: rgba(0,212,255,0.12);
+    box-shadow: 0 0 14px rgba(0,212,255,0.18);
+    transform: translateY(-1px);
+  }
+  .btn-step:disabled { opacity: 0.25; cursor: not-allowed; }
+  .btn-reset {
+    border-color: rgba(255,77,109,0.35);
+    color: var(--accent-red);
+    background: rgba(255,77,109,0.05);
+  }
+  .btn-reset:hover {
+    background: rgba(255,77,109,0.15);
+    box-shadow: 0 0 14px rgba(255,77,109,0.2);
+    transform: translateY(-1px);
+  }
+
+  .ctrl-group {
+    display: flex; align-items: center; gap: 10px;
+    margin-left: auto;
+  }
+  .delay-wrap, .noise-wrap, .coupling-wrap {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 9px; color: var(--text-dim);
+    letter-spacing: 2px; text-transform: uppercase;
+  }
+  .delay-val, .noise-val, .coupling-val {
+    color: var(--accent-cyan); min-width: 44px;
+    font-size: 10px;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 90px; height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px; height: 11px;
+    border-radius: 50%;
+    background: var(--accent-cyan);
+    box-shadow: 0 0 10px var(--glow-cyan);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 11px; height: 11px;
+    border-radius: 50%;
+    background: var(--accent-cyan);
+    box-shadow: 0 0 10px var(--glow-cyan);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+
+  /* Main layout */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    grid-template-rows: auto 1fr;
+    gap: 0;
+    height: calc(100vh - 108px);
+    position: relative; z-index: 10;
+  }
+
+  .canvas-wrap {
+    grid-row: 1 / 3;
+    position: relative;
+    border-right: 1px solid var(--border);
+    background:
+      radial-gradient(ellipse at 50% 50%, #0d1a2d 0%, var(--bg) 70%),
+      linear-gradient(180deg, rgba(0,212,255,0.02) 0%, transparent 100%);
+    overflow: hidden;
+  }
+  .canvas-label {
+    position: absolute; top: 16px; left: 20px;
+    font-family: var(--font-mono);
+    font-size: 8px; letter-spacing: 3px;
+    color: var(--text-dim); text-transform: uppercase;
+    z-index: 10; pointer-events: none;
+  }
+  .canvas-hint {
+    position: absolute; bottom: 14px; left: 20px;
+    font-family: var(--font-mono);
+    font-size: 8px; letter-spacing: 1px;
+    color: var(--text-dim); pointer-events: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Right panels */
+  .panels { display: flex; flex-direction: column; overflow-y: auto; }
+  .panels::-webkit-scrollbar { width: 4px; }
+  .panels::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .panel {
+    border-bottom: 1px solid var(--border);
+    padding: 16px 18px;
+    flex-shrink: 0;
+  }
+  .panel-title {
+    font-family: var(--font-mono);
+    font-size: 8px; letter-spacing: 3px;
+    color: var(--text-dim); text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .panel-title::after {
+    content: '';
+    flex: 1; height: 1px;
+    background: linear-gradient(to right, var(--border), transparent);
+  }
+
+  /* Node cards */
+  .node-cards { display: flex; flex-direction: column; gap: 6px; }
+  .node-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+    position: relative; overflow: hidden;
+    cursor: pointer;
+  }
+  .node-card:hover { border-color: var(--border-hover); transform: translateX(2px); }
+  .node-card.spiking { animation: cardSpike 0.35s ease-out; }
+  @keyframes cardSpike {
+    0% { background: rgba(255,255,255,0.08); }
+    100% { background: var(--surface); }
+  }
+  .node-card.selected {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 0 1px rgba(0,212,255,0.15);
+  }
+  .node-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    flex-shrink: 0;
+    transition: box-shadow 0.15s, transform 0.15s;
+  }
+  .node-card:hover .node-dot { transform: scale(1.2); }
+  .node-lbl {
+    font-family: var(--font-mono);
+    font-size: 10px; letter-spacing: 1px;
+    min-width: 52px; font-weight: 500;
+  }
+  .bar-wrap {
+    flex: 1; height: 5px;
+    background: rgba(0,0,0,0.35);
+    border-radius: 3px; overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 3px;
+    transition: width 0.12s linear;
+    position: relative;
+  }
+  .bar-fill::after {
+    content: '';
+    position: absolute; right: 0; top: 0; bottom: 0;
+    width: 6px; background: rgba(255,255,255,0.25);
+    border-radius: 0 3px 3px 0;
+  }
+  .node-v {
+    font-family: var(--font-mono);
+    font-size: 10px; min-width: 56px; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .node-state {
+    font-family: var(--font-mono);
+    font-size: 8px; min-width: 56px; text-align: right;
+    letter-spacing: 1px; text-transform: uppercase;
+    font-weight: 500;
+  }
+  .node-rate {
+    font-family: var(--font-mono);
+    font-size: 8px; min-width: 32px; text-align: right;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Parameter panel */
+  .param-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .param-field {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .param-label {
+    font-family: var(--font-mono);
+    font-size: 8px; letter-spacing: 1.5px;
+    color: var(--text-dim); text-transform: uppercase;
+    display: flex; justify-content: space-between;
+  }
+  .param-val { color: var(--text-mid); }
+  .param-field input[type=range] { width: 100%; }
+
+  /* Waveform panel */
+  .wave-panel { height: 140px; position: relative; padding: 14px 18px; }
+  .wave-legend {
+    position: absolute; top: 14px; right: 16px;
+    display: flex; gap: 6px;
+  }
+  .wave-legend-item {
+    display: flex; align-items: center; gap: 4px;
+    font-family: var(--font-mono); font-size: 8px;
+    color: var(--text-dim); letter-spacing: 1px;
+    cursor: pointer; padding: 2px 4px; border-radius: 3px;
+    transition: background 0.15s;
+  }
+  .wave-legend-item:hover { background: rgba(255,255,255,0.04); }
+  .wave-legend-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+  }
+
+  /* Raster panel */
+  .raster-panel { flex: 1; min-height: 160px; position: relative; }
+  .raster-overlay {
+    position: absolute; top: 36px; left: 18px; right: 18px; bottom: 14px;
+    pointer-events: none; z-index: 5;
+  }
+  .raster-timebar {
+    position: absolute; top: 0; bottom: 0;
+    width: 1px; background: rgba(255,255,255,0.1);
+    transition: left 0.1s linear;
+  }
+
+  /* Tooltip */
+  .tooltip {
+    position: absolute;
+    background: var(--surface-raised);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-bright);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 200;
+    box-shadow: var(--shadow-md);
+    white-space: nowrap;
+  }
+  .tooltip.visible { opacity: 1; }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; height: auto; }
+    .canvas-wrap { grid-row: auto; height: 420px; border-right: none; border-bottom: 1px solid var(--border); }
+    .panels { flex-direction: row; flex-wrap: wrap; }
+    .panel { flex: 1; min-width: 260px; }
+    .raster-panel { min-height: 140px; }
+    .ctrl-group { margin-left: 0; flex-wrap: wrap; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 20 20" fill="none">
+        <circle cx="10" cy="10" r="3.5" fill="rgba(0,212,255,0.5)" stroke="var(--accent-cyan)" stroke-width="1"/>
+        <circle cx="3.5" cy="3.5" r="1.8" fill="rgba(0,229,160,0.5)" stroke="var(--accent-green)" stroke-width="1"/>
+        <circle cx="16.5" cy="3.5" r="1.8" fill="rgba(255,170,51,0.5)" stroke="var(--accent-amber)" stroke-width="1"/>
+        <circle cx="3.5" cy="16.5" r="1.8" fill="rgba(255,77,109,0.5)" stroke="var(--accent-red)" stroke-width="1"/>
+        <circle cx="16.5" cy="16.5" r="1.8" fill="rgba(199,125,255,0.5)" stroke="var(--accent-violet)" stroke-width="1"/>
+        <path d="M6.5 8 L4.5 4.8" stroke="rgba(0,212,255,0.35)" stroke-width="0.8"/>
+        <path d="M13.5 8 L15.5 4.8" stroke="rgba(0,212,255,0.35)" stroke-width="0.8"/>
+        <path d="M6.5 12 L4.5 15.2" stroke="rgba(0,212,255,0.35)" stroke-width="0.8"/>
+        <path d="M13.5 12 L15.5 15.2" stroke="rgba(0,212,255,0.35)" stroke-width="0.8"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">NEUROMESH</div>
+      <div class="logo-sub">LIF NETWORK MONITOR v3.0</div>
+    </div>
+  </div>
+  <div class="status-bar">
+    <div class="status-item">
+      <span class="status-label">System</span>
+      <span class="status-value" id="sysStatus">IDLE <span class="blink">_</span></span>
+    </div>
+    <div class="status-item">
+      <span class="status-label">Step</span>
+      <span class="status-value" id="stepCount">000000</span>
+    </div>
+    <div class="status-item">
+      <span class="status-label">Spikes/s</span>
+      <span class="status-value warn" id="spikeRate">0.00</span>
+    </div>
+    <div class="status-item">
+      <span class="status-label">Coherence</span>
+      <span class="status-value" id="coherenceVal">0.00</span>
+    </div>
+    <div class="status-item">
+      <span class="status-label">Nodes</span>
+      <span class="status-value">5</span>
+    </div>
+  </div>
+</header>
+
+<div class="ctrl-row">
+  <button class="btn-run" id="btnRun">▶ Run</button>
+  <button class="btn-pause" id="btnPause">⏸ Pause</button>
+  <button class="btn-step" id="btnStep">Step +1</button>
+  <button class="btn-reset" id="btnReset">↺ Reset</button>
+  <div class="ctrl-group">
+    <div class="delay-wrap">
+      Interval
+      <input type="range" id="delaySlider" min="50" max="2000" step="50" value="400"/>
+      <span class="delay-val" id="delayVal">400ms</span>
+    </div>
+    <div class="noise-wrap">
+      Noise
+      <input type="range" id="noiseSlider" min="0" max="50" step="1" value="10"/>
+      <span class="noise-val" id="noiseVal">0.10</span>
+    </div>
+    <div class="coupling-wrap">
+      Coupling
+      <input type="range" id="couplingSlider" min="0" max="100" step="1" value="70"/>
+      <span class="coupling-val" id="couplingVal">0.70</span>
+    </div>
+  </div>
+</div>
+
+<div class="main">
+  <!-- Network canvas -->
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas-label">Network Topology — Real-time</div>
+    <canvas id="netCanvas"></canvas>
+    <div class="canvas-hint">Click node to inspect · Hover edge for weight</div>
+    <div class="tooltip" id="tooltip"></div>
+  </div>
+
+  <!-- Right panels -->
+  <div class="panels">
+
+    <div class="panel">
+      <div class="panel-title">Node Status</div>
+      <div class="node-cards" id="nodeCards"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Network Parameters</div>
+      <div class="param-grid">
+        <div class="param-field">
+          <div class="param-label">Threshold <span class="param-val" id="threshVal">1.00</span></div>
+          <input type="range" id="threshSlider" min="50" max="200" value="100"/>
+        </div>
+        <div class="param-field">
+          <div class="param-label">Leak <span class="param-val" id="leakVal">0.10</span></div>
+          <input type="range" id="leakSlider" min="0" max="30" value="10"/>
+        </div>
+        <div class="param-field">
+          <div class="param-label">Refraction <span class="param-val" id="refVal">2</span></div>
+          <input type="range" id="refSlider" min="1" max="8" value="2"/>
+        </div>
+        <div class="param-field">
+          <div class="param-label">Input Bias <span class="param-val" id="biasVal">0.30</span></div>
+          <input type="range" id="biasSlider" min="0" max="60" value="30"/>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel wave-panel">
+      <div class="panel-title">Membrane Potential</div>
+      <div class="wave-legend" id="waveLegend"></div>
+      <canvas id="waveCanvas"></canvas>
+    </div>
+
+    <div class="panel raster-panel">
+      <div class="panel-title">Spike Raster — 80 Steps</div>
+      <canvas id="rasterCanvas"></canvas>
+      <div class="raster-overlay"><div class="raster-timebar" id="timebar"></div></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  CONFIG
+// ═════════════════════════════════════════════════════════════════════════════
+const NUM = 5;
+const COLORS = ['#00d4ff','#00e5a0','#ffaa33','#ff4d6d','#c77dff'];
+const NAMES = ['ALPHA','BETA','GAMMA','DELTA','EPSILON'];
+const HIST = 80;
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  SIMULATION MODEL
+// ═════════════════════════════════════════════════════════════════════════════
+class Node {
+  constructor() {
+    this.v = Math.random() * 0.3;
+    this.thresh = 1.0;
+    this.leak = 0.10;
+    this.refPeriod = 2;
+    this.ref = 0;
+    this.spikeCount = 0;
+    this.lastSpikeStep = -999;
+  }
+
+  step(inputCurrent, params) {
+    this.thresh = params.thresh;
+    this.leak = params.leak;
+    this.refPeriod = params.refPeriod;
+
+    if (this.ref > 0) { this.ref--; return 0; }
+
+    this.v += inputCurrent;
+    this.v -= this.leak * this.v;
+    if (this.v < 0) this.v = 0;
+
+    if (this.v >= this.thresh) {
+      this.v = 0;
+      this.ref = this.refPeriod;
+      this.spikeCount++;
+      this.lastSpikeStep = params.stepN;
+      return 1;
+    }
+    return 0;
+  }
+}
+
+class Network {
+  constructor() {
+    this.nodes = Array.from({length:NUM}, () => new Node());
+    this.W = this.generateWeights();
+    this.baseInput = Array.from({length:NUM}, () => Math.random()*0.5+0.15);
+    this.inputPhase = Array.from({length:NUM}, () => Math.random()*Math.PI*2);
+  }
+
+  generateWeights() {
+    const w = Array.from({length:NUM}, () => Array.from({length:NUM}, () => 0));
+    for (let i=0;i<NUM;i++) {
+      for (let j=0;j<NUM;j++) {
+        if (i===j) continue;
+        // Mix of excitatory and inhibitory, stronger local coupling
+        const sign = Math.random() > 0.35 ? 1 : -1;
+        const strength = 0.2 + Math.random() * 1.2;
+        w[i][j] = sign * strength;
+      }
+    }
+    return w;
+  }
+
+  step(state, params) {
+    const outputs = [];
+    const now = params.stepN;
+    for (let i=0;i<NUM;i++) {
+      let synCurrent = 0;
+      for (let j=0;j<NUM;j++) {
+        if (i===j) continue;
+        synCurrent += this.W[i][j] * state[j] * params.coupling;
+      }
+      // Oscillating input with noise
+      const osc = Math.sin(now * 0.15 + this.inputPhase[i]) * 0.08;
+      const noise = (Math.random()-0.5) * params.noise;
+      const inputCurrent = this.baseInput[i] * params.bias + synCurrent + osc + noise;
+      outputs.push(this.nodes[i].step(inputCurrent, params));
+    }
+    return outputs;
+  }
+
+  get potentials() { return this.nodes.map(n => n.v); }
+  get refractory() { return this.nodes.map(n => n.ref > 0); }
+  get rates() {
+    return this.nodes.map(n => {
+      const dt = Math.max(1, n.lastSpikeStep >= 0 ? n.lastSpikeStep : 0);
+      return n.spikeCount; // raw count since reset
+    });
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  STATE
+// ═════════════════════════════════════════════════════════════════════════════
+let net = new Network();
+let state = Array(NUM).fill(0);
+let stepN = 0;
+let running = false;
+let timer = null;
+let delayMs = 400;
+let params = { thresh:1.0, leak:0.10, refPeriod:2, bias:0.30, noise:0.10, coupling:0.70, stepN:0 };
+
+let rasterHistory = [];
+let potentialHistory = Array.from({length:NUM}, () => []);
+let spikeTimestamps = [];
+let selectedNodes = new Set([0]);
+let activeEdges = [];
+let nodeSpikeFlash = Array(NUM).fill(0);
+let hoveredEdge = null;
+let hoveredNode = -1;
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  DOM
+// ═════════════════════════════════════════════════════════════════════════════
+const netCanvas = document.getElementById('netCanvas');
+const waveCanvas = document.getElementById('waveCanvas');
+const rasterCanvas = document.getElementById('rasterCanvas');
+const nc = netCanvas.getContext('2d');
+const wc = waveCanvas.getContext('2d');
+const rc = rasterCanvas.getContext('2d');
+const tooltip = document.getElementById('tooltip');
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  UI BUILDERS
+// ═════════════════════════════════════════════════════════════════════════════
+function getNodePos(w, h) {
+  const cx = w*0.5, cy = h*0.46, r = Math.min(w,h)*0.30;
+  return Array.from({length:NUM}, (_,i) => {
+    const a = (i / NUM) * Math.PI*2 - Math.PI/2;
+    return { x: cx + r*Math.cos(a), y: cy + r*Math.sin(a) };
+  });
+}
+
+// Node cards
+const cardContainer = document.getElementById('nodeCards');
+const cards = [];
+for (let i=0;i<NUM;i++) {
+  const d = document.createElement('div');
+  d.className = 'node-card' + (i===0 ? ' selected' : '');
+  d.style.borderColor = COLORS[i]+'30';
+  d.dataset.idx = i;
+  d.innerHTML = `
+    <div class="node-dot" id="dot${i}" style="background:${COLORS[i]};box-shadow:0 0 8px ${COLORS[i]}60"></div>
+    <div class="node-lbl" style="color:${COLORS[i]}">${NAMES[i]}</div>
+    <div class="bar-wrap"><div class="bar-fill" id="bar${i}" style="background:${COLORS[i]};width:0%"></div></div>
+    <div class="node-v" id="nodV${i}" style="color:${COLORS[i]}">0.000</div>
+    <div class="node-state" id="nodS${i}">IDLE</div>
+    <div class="node-rate" id="nodR${i}">0</div>
+  `;
+  d.addEventListener('click', () => toggleNodeSelection(i));
+  cardContainer.appendChild(d);
+  cards.push(d);
+}
+
+function toggleNodeSelection(i) {
+  if (selectedNodes.has(i)) {
+    if (selectedNodes.size > 1) selectedNodes.delete(i);
+  } else {
+    selectedNodes.add(i);
+  }
+  updateCardSelection();
+  buildWaveLegend();
+}
+
+function updateCardSelection() {
+  cards.forEach((c,i) => {
+    c.classList.toggle('selected', selectedNodes.has(i));
+    c.style.borderColor = selectedNodes.has(i) ? COLORS[i] : COLORS[i]+'30';
+  });
+}
+
+// Waveform legend
+function buildWaveLegend() {
+  const leg = document.getElementById('waveLegend');
+  leg.innerHTML = '';
+  selectedNodes.forEach(i => {
+    const item = document.createElement('div');
+    item.className = 'wave-legend-item';
+    item.innerHTML = `<div class="wave-legend-dot" style="background:${COLORS[i]}"></div>${NAMES[i]}`;
+    item.addEventListener('click', (e) => { e.stopPropagation(); toggleNodeSelection(i); });
+    leg.appendChild(item);
+  });
+}
+buildWaveLegend();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  SIMULATION STEP
+// ═════════════════════════════════════════════════════════════════════════════
+function simStep() {
+  params.stepN = stepN;
+  const outputs = net.step(state, params);
+  state = outputs;
+  stepN++;
+
+  const now = Date.now();
+  const potentials = net.potentials;
+  const refractory = net.refractory;
+
+  // Spike rate tracking
+  outputs.forEach((o,i) => { if(o) spikeTimestamps.push({t:now, node:i}); });
+  spikeTimestamps = spikeTimestamps.filter(s => now - s.t < 5000);
+
+  // Raster history
+  rasterHistory.push(outputs.map((s,i) => s ? 1 : (refractory[i] ? 0.5 : 0)));
+  if (rasterHistory.length > HIST) rasterHistory.shift();
+
+  // Potential history
+  potentials.forEach((v,i) => {
+    potentialHistory[i].push(v);
+    if (potentialHistory[i].length > HIST) potentialHistory[i].shift();
+  });
+
+  // Active edge pulses
+  outputs.forEach((o,i) => {
+    if (o) {
+      nodeSpikeFlash[i] = 10;
+      for (let j=0;j<NUM;j++) {
+        if (i===j) continue;
+        const w = net.W[i][j];
+        if (Math.abs(w) > 0.15) {
+          activeEdges.push({
+            from:i, to:j, progress:0,
+            speed: 0.03 + Math.abs(w)*0.04,
+            w:w, color:COLORS[i],
+            excitatory: w > 0
+          });
+        }
+      }
+    }
+  });
+
+  // Update cards
+  const rates = net.rates;
+  potentials.forEach((v,i) => {
+    const pct = Math.min(Math.abs(v)/1.2, 1)*100;
+    document.getElementById('bar'+i).style.width = pct+'%';
+    document.getElementById('nodV'+i).textContent = v.toFixed(3);
+    const isSpike = outputs[i];
+    const isRef = refractory[i];
+    const s = isSpike ? 'SPIKE ⚡' : isRef ? 'REFR' : 'INTG';
+    const sc = isSpike ? COLORS[i] : isRef ? 'var(--accent-amber)' : 'var(--text-dim)';
+    const elS = document.getElementById('nodS'+i);
+    elS.textContent = s; elS.style.color = sc;
+    document.getElementById('nodR'+i).textContent = String(rates[i]);
+    if (isSpike) {
+      cards[i].classList.remove('spiking');
+      void cards[i].offsetWidth;
+      cards[i].classList.add('spiking');
+      cards[i].style.borderColor = COLORS[i];
+      cards[i].style.boxShadow = `0 0 18px ${COLORS[i]}40`;
+    } else {
+      cards[i].style.borderColor = selectedNodes.has(i) ? COLORS[i] : COLORS[i]+'30';
+      cards[i].style.boxShadow = 'none';
+    }
+  });
+
+  // Header stats
+  document.getElementById('stepCount').textContent = String(stepN).padStart(6,'0');
+  const rate = (spikeTimestamps.length / 5).toFixed(2);
+  const rateEl = document.getElementById('spikeRate');
+  rateEl.textContent = rate;
+  rateEl.className = 'status-value' + (rate > 3 ? ' alert' : rate > 1.5 ? ' warn' : '');
+
+  // Coherence: how synchronized are recent spikes
+  let coherence = 0;
+  if (rasterHistory.length >= 10) {
+    const recent = rasterHistory.slice(-10);
+    const sync = recent.map(row => row.filter(v => v===1).length);
+    const avg = sync.reduce((a,b)=>a+b,0)/sync.length;
+    coherence = avg > 0 ? Math.min(1, avg / 2.5) : 0;
+  }
+  document.getElementById('coherenceVal').textContent = coherence.toFixed(2);
+
+  nodeSpikeFlash = nodeSpikeFlash.map(v => Math.max(0, v-1));
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  RESIZE
+// ═════════════════════════════════════════════════════════════════════════════
+function resize() {
+  const cw = netCanvas.parentElement.clientWidth;
+  const ch = netCanvas.parentElement.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  netCanvas.width = cw*dpr; netCanvas.height = ch*dpr;
+  netCanvas.style.width = cw+'px'; netCanvas.style.height = ch+'px';
+  nc.setTransform(dpr,0,0,dpr,0,0);
+
+  const rw = rasterCanvas.parentElement.clientWidth;
+  const rh = Math.max(rasterCanvas.parentElement.clientHeight - 36, 100);
+  rasterCanvas.width = rw*dpr; rasterCanvas.height = rh*dpr;
+  rasterCanvas.style.width = rw+'px'; rasterCanvas.style.height = rh+'px';
+  rc.setTransform(dpr,0,0,dpr,0,0);
+
+  const ww = waveCanvas.parentElement.clientWidth;
+  const wh = 100;
+  waveCanvas.width = ww*dpr; waveCanvas.height = wh*dpr;
+  waveCanvas.style.width = ww+'px'; waveCanvas.style.height = wh+'px';
+  wc.setTransform(dpr,0,0,dpr,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  NETWORK CANVAS INTERACTION
+// ═════════════════════════════════════════════════════════════════════════════
+let nodePositions = [];
+
+netCanvas.addEventListener('mousemove', (e) => {
+  const rect = netCanvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  const pos = getNodePos(rect.width, rect.height);
+  nodePositions = pos;
+
+  hoveredNode = -1;
+  for (let i=0;i<NUM;i++) {
+    const dx = x-pos[i].x, dy = y-pos[i].y;
+    if (dx*dx+dy*dy < 28*28) { hoveredNode = i; break; }
+  }
+
+  hoveredEdge = null;
+  if (hoveredNode === -1) {
+    for (let i=0;i<NUM;i++) {
+      for (let j=0;j<NUM;j++) {
+        if (i===j) continue;
+        const w = net.W[i][j];
+        if (Math.abs(w) < 0.15) continue;
+        const p1 = pos[i], p2 = pos[j];
+        const dist = pointToSegment(x,y,p1.x,p1.y,p2.x,p2.y);
+        if (dist < 6) { hoveredEdge = {from:i,to:j,w:w}; break; }
+      }
+      if (hoveredEdge) break;
+    }
+  }
+
+  if (hoveredEdge) {
+    tooltip.textContent = `${NAMES[hoveredEdge.from]} → ${NAMES[hoveredEdge.to]} : ${hoveredEdge.w>0?'+':''}${hoveredEdge.w.toFixed(2)}`;
+    tooltip.classList.add('visible');
+    tooltip.style.left = (e.clientX+12)+'px';
+    tooltip.style.top = (e.clientY-12)+'px';
+    netCanvas.style.cursor = 'crosshair';
+  } else if (hoveredNode >= 0) {
+    tooltip.textContent = `${NAMES[hoveredNode]} · V=${net.potentials[hoveredNode].toFixed(3)}`;
+    tooltip.classList.add('visible');
+    tooltip.style.left = (e.clientX+12)+'px';
+    tooltip.style.top = (e.clientY-12)+'px';
+    netCanvas.style.cursor = 'pointer';
+  } else {
+    tooltip.classList.remove('visible');
+    netCanvas.style.cursor = 'default';
+  }
+});
+
+netCanvas.addEventListener('mouseleave', () => {
+  hoveredNode = -1; hoveredEdge = null; tooltip.classList.remove('visible');
+});
+
+netCanvas.addEventListener('click', () => {
+  if (hoveredNode >= 0) toggleNodeSelection(hoveredNode);
+});
+
+function pointToSegment(px,py,x1,y1,x2,y2) {
+  const l2 = (x2-x1)**2 + (y2-y1)**2;
+  if (l2 === 0) return Math.hypot(px-x1,py-y1);
+  let t = ((px-x1)*(x2-x1) + (py-y1)*(y2-y1)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t*(x2-x1)), py - (y1 + t*(y2-y1)));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  DRAW NETWORK
+// ═════════════════════════════════════════════════════════════════════════════
+function drawNet() {
+  const W = netCanvas.clientWidth, H = netCanvas.clientHeight;
+  nc.clearRect(0,0,W,H);
+  const pos = getNodePos(W,H);
+  nodePositions = pos;
+
+  // Background grid
+  nc.strokeStyle = 'rgba(0,212,255,0.03)';
+  nc.lineWidth = 1;
+  const gridSize = 40;
+  for (let x=0;x<W;x+=gridSize) { nc.beginPath(); nc.moveTo(x,0); nc.lineTo(x,H); nc.stroke(); }
+  for (let y=0;y<H;y+=gridSize) { nc.beginPath(); nc.moveTo(0,y); nc.lineTo(W,y); nc.stroke(); }
+
+  // Advance pulses
+  activeEdges.forEach(e => { e.progress += e.speed; });
+  activeEdges = activeEdges.filter(e => e.progress <= 1.0);
+
+  // Draw weight connections with bezier curves
+  for (let i=0;i<NUM;i++) {
+    for (let j=0;j<NUM;j++) {
+      if (i===j) continue;
+      const w = net.W[i][j];
+      if (Math.abs(w) < 0.15) continue;
+      const p1 = pos[i], p2 = pos[j];
+      const isHovered = hoveredEdge && hoveredEdge.from===i && hoveredEdge.to===j;
+      const alpha = isHovered ? Math.min(Math.abs(w)*0.5, 0.55) : Math.min(Math.abs(w)*0.28, 0.22);
+      const col = w > 0 ? `rgba(0,212,255,${alpha})` : `rgba(255,77,109,${alpha})`;
+
+      // Curved connection
+      const mx = (p1.x+p2.x)/2, my = (p1.y+p2.y)/2;
+      const dx = p2.x-p1.x, dy = p2.y-p1.y;
+      const nx = -dy, ny = dx;
+      const len = Math.hypot(nx,ny)||1;
+      const curve = 18 * (w>0?1:-1);
+      const cx = mx + (nx/len)*curve;
+      const cy = my + (ny/len)*curve;
+
+      nc.beginPath();
+      nc.moveTo(p1.x,p1.y);
+      nc.quadraticCurveTo(cx,cy,p2.x,p2.y);
+      nc.strokeStyle = col;
+      nc.lineWidth = isHovered ? Math.abs(w)*2 : Math.abs(w)*1.3;
+      nc.stroke();
+
+      if (isHovered) {
+        nc.beginPath();
+        nc.moveTo(p1.x,p1.y);
+        nc.quadraticCurveTo(cx,cy,p2.x,p2.y);
+        nc.strokeStyle = w>0 ? 'rgba(0,212,255,0.5)' : 'rgba(255,77,109,0.5)';
+        nc.lineWidth = 1;
+        nc.setLineDash([3,3]);
+        nc.stroke();
+        nc.setLineDash([]);
+      }
+    }
+  }
+
+  // Draw active pulses along curves
+  activeEdges.forEach(e => {
+    const p1 = pos[e.from], p2 = pos[e.to];
+    const mx = (p1.x+p2.x)/2, my = (p1.y+p2.y)/2;
+    const dx = p2.x-p1.x, dy = p2.y-p1.y;
+    const nx = -dy, ny = dx;
+    const len = Math.hypot(nx,ny)||1;
+    const curve = 18 * (e.w>0?1:-1);
+    const cx = mx + (nx/len)*curve;
+    const cy = my + (ny/len)*curve;
+
+    const t = e.progress;
+    const x = (1-t)*(1-t)*p1.x + 2*(1-t)*t*cx + t*t*p2.x;
+    const y = (1-t)*(1-t)*p1.y + 2*(1-t)*t*cy + t*t*p2.y;
+
+    const r = 5 + Math.abs(e.w)*4;
+    const g = nc.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0, e.color+'ff');
+    g.addColorStop(0.5, e.color+'90');
+    g.addColorStop(1, 'transparent');
+    nc.beginPath();
+    nc.arc(x,y,r,0,Math.PI*2);
+    nc.fillStyle = g;
+    nc.fill();
+  });
+
+  // Draw nodes
+  pos.forEach((p,i) => {
+    const v = net.potentials[i];
+    const flash = nodeSpikeFlash[i];
+    const isHovered = hoveredNode === i;
+    const r = flash > 0 ? 26 : isHovered ? 22 : 18 + v*5;
+    const color = COLORS[i];
+    const isRef = net.refractory[i];
+
+    // Outer aura
+    const auraR = r * (flash > 0 ? 2.8 : 2.2);
+    const aura = nc.createRadialGradient(p.x,p.y,r*0.5,p.x,p.y,auraR);
+    const aAlpha = Math.max(0, Math.min(0.7, flash>0 ? 0.5 : 0.12 + v*0.22));
+    aura.addColorStop(0, color + Math.round(aAlpha*255).toString(16).padStart(2,'0'));
+    aura.addColorStop(1, 'transparent');
+    nc.beginPath();
+    nc.arc(p.x,p.y,auraR,0,Math.PI*2);
+    nc.fillStyle = aura;
+    nc.fill();
+
+    // Node body
+    nc.beginPath();
+    nc.arc(p.x,p.y,r,0,Math.PI*2);
+    const bAlpha = Math.max(0, Math.min(1, flash>0 ? 0.95 : 0.35 + v*0.45));
+    nc.fillStyle = color + Math.round(bAlpha*255).toString(16).padStart(2,'0');
+    nc.fill();
+    nc.strokeStyle = flash>0 ? '#ffffff' : (isHovered ? '#ffffff' : color);
+    nc.lineWidth = flash>0 ? 2.5 : (isHovered ? 2 : 1.5);
+    nc.stroke();
+
+    // Potential ring
+    const startAngle = -Math.PI/2;
+    const endAngle = startAngle + Math.min(v/1.2,1)*Math.PI*2;
+    nc.beginPath();
+    nc.arc(p.x,p.y,r+6,startAngle,endAngle);
+    nc.strokeStyle = color;
+    nc.lineWidth = 2.5;
+    nc.globalAlpha = 0.8;
+    nc.stroke();
+    nc.globalAlpha = 1;
+
+    // Refractory indicator
+    if (isRef) {
+      nc.beginPath();
+      nc.arc(p.x,p.y,r+11,0,Math.PI*2);
+      nc.strokeStyle = 'rgba(255,170,51,0.45)';
+      nc.lineWidth = 1.5;
+      nc.setLineDash([3,3]);
+      nc.stroke();
+      nc.setLineDash([]);
+    }
+
+    // Label
+    nc.fillStyle = flash>0 || isHovered ? '#ffffff' : color;
+    nc.font = `600 10px ${getComputedStyle(document.body).getPropertyValue('--font-sans')}`;
+    nc.textAlign = 'center';
+    nc.textBaseline = 'middle';
+    nc.fillText(NAMES[i].substring(0,3), p.x, p.y);
+
+    // Index
+    nc.fillStyle = color+'90';
+    nc.font = `9px ${getComputedStyle(document.body).getPropertyValue('--font-mono')}`;
+    nc.fillText(`N${i}`, p.x, p.y+r+16);
+  });
+
+  // Legend
+  nc.font = `9px ${getComputedStyle(document.body).getPropertyValue('--font-mono')}`;
+  nc.textAlign = 'left';
+  nc.fillStyle = 'rgba(0,212,255,0.5)';
+  nc.fillRect(16, H-42, 12, 2);
+  nc.fillStyle = 'var(--text-dim)';
+  nc.fillText('Excitatory', 32, H-38);
+  nc.fillStyle = 'rgba(255,77,109,0.5)';
+  nc.fillRect(100, H-42, 12, 2);
+  nc.fillStyle = 'var(--text-dim)';
+  nc.fillText('Inhibitory', 116, H-38);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  DRAW WAVEFORM
+// ═════════════════════════════════════════════════════════════════════════════
+function drawWave() {
+  const W = waveCanvas.clientWidth, H = waveCanvas.clientHeight;
+  wc.clearRect(0,0,W,H);
+
+  // Grid
+  for (let g=0;g<=4;g++) {
+    const y = (g/4)*(H-20)+10;
+    wc.beginPath(); wc.moveTo(0,y); wc.lineTo(W,y);
+    wc.strokeStyle = 'rgba(0,212,255,0.06)';
+    wc.lineWidth = 1;
+    wc.stroke();
+  }
+
+  // Threshold line
+  const ty = 10;
+  wc.beginPath(); wc.moveTo(0,ty); wc.lineTo(W,ty);
+  wc.strokeStyle = 'rgba(255,170,51,0.2)';
+  wc.lineWidth = 1;
+  wc.setLineDash([4,4]); wc.stroke(); wc.setLineDash([]);
+  wc.fillStyle = 'rgba(255,170,51,0.5)';
+  wc.font = `8px ${getComputedStyle(document.body).getPropertyValue('--font-mono')}`;
+  wc.textAlign = 'left';
+  wc.fillText('THRESH', 4, ty-3);
+
+  selectedNodes.forEach(idx => {
+    const hist = potentialHistory[idx];
+    if (!hist || hist.length < 2) return;
+    const color = COLORS[idx];
+
+    // Fill
+    const grad = wc.createLinearGradient(0,0,0,H);
+    grad.addColorStop(0, color+'45');
+    grad.addColorStop(1, 'transparent');
+    wc.beginPath();
+    hist.forEach((v,i) => {
+      const x = (i/(HIST-1))*W;
+      const y = H - 10 - (v/1.2)*(H-24);
+      if (i===0) wc.moveTo(x,y); else wc.lineTo(x,y);
+    });
+    wc.lineTo(W,H); wc.lineTo(0,H); wc.closePath();
+    wc.fillStyle = grad;
+    wc.fill();
+
+    // Line
+    wc.beginPath();
+    hist.forEach((v,i) => {
+      const x = (i/(HIST-1))*W;
+      const y = H - 10 - (v/1.2)*(H-24);
+      if (i===0) wc.moveTo(x,y); else wc.lineTo(x,y);
+    });
+    wc.strokeStyle = color;
+    wc.lineWidth = 1.8;
+    wc.stroke();
+  });
+
+  // Current value labels for selected
+  let labelX = W - 6;
+  Array.from(selectedNodes).reverse().forEach(idx => {
+    const hist = potentialHistory[idx];
+    if (!hist || !hist.length) return;
+    const v = hist[hist.length-1];
+    wc.textAlign = 'right';
+    wc.font = `10px ${getComputedStyle(document.body).getPropertyValue('--font-mono')}`;
+    wc.fillStyle = COLORS[idx];
+    wc.fillText(v.toFixed(3), labelX, 10);
+    labelX -= 52;
+  });
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  DRAW RASTER
+// ═════════════════════════════════════════════════════════════════════════════
+function drawRaster() {
+  const W = rasterCanvas.clientWidth, H = rasterCanvas.clientHeight;
+  rc.clearRect(0,0,W,H);
+  if (rasterHistory.length === 0) return;
+
+  const nodeH = (H - 20) / NUM;
+  const colW = W / HIST;
+
+  // Background rows
+  for (let i=0;i<NUM;i++) {
+    rc.fillStyle = i%2===0 ? 'rgba(0,0,0,0.15)' : 'rgba(0,0,0,0.05)';
+    rc.fillRect(0, 18+i*nodeH, W, nodeH);
+  }
+
+  rasterHistory.forEach((row, ti) => {
+    const x = ti * colW;
+    row.forEach((s,ni) => {
+      if (s === 1) {
+        rc.fillStyle = COLORS[ni];
+        rc.shadowColor = COLORS[ni];
+        rc.shadowBlur = 10;
+        rc.fillRect(x+0.5, 18+ni*nodeH+2, Math.max(colW-1,1.5), nodeH-4);
+        rc.shadowBlur = 0;
+      } else if (s === 0.5) {
+        rc.fillStyle = COLORS[ni]+'25';
+        rc.fillRect(x+0.5, 18+ni*nodeH+nodeH*0.35, Math.max(colW-1,1.5), nodeH*0.3);
+      }
+    });
+  });
+
+  // Row labels
+  for (let i=0;i<NUM;i++) {
+    rc.fillStyle = COLORS[i]+'70';
+    rc.font = `9px ${getComputedStyle(document.body).getPropertyValue('--font-mono')}`;
+    rc.textAlign = 'left';
+    rc.textBaseline = 'middle';
+    rc.fillText(NAMES[i].substring(0,3), 4, 18+i*nodeH+nodeH/2);
+  }
+
+  // Timebar
+  const timebar = document.getElementById('timebar');
+  if (rasterHistory.length > 1) {
+    const pct = (rasterHistory.length - 1) / HIST;
+    timebar.style.left = (pct * 100) + '%';
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  ANIMATION LOOP
+// ═════════════════════════════════════════════════════════════════════════════
+function draw() {
+  drawNet();
+  drawWave();
+  drawRaster();
+  requestAnimationFrame(draw);
+}
+draw();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  CONTROLS
+// ═════════════════════════════════════════════════════════════════════════════
+function startSim() {
+  if (running) return;
+  running = true;
+  document.getElementById('btnRun').classList.add('active');
+  document.getElementById('sysStatus').innerHTML = 'ACTIVE <span class="blink">_</span>';
+  timer = setInterval(simStep, delayMs);
+}
+
+function pauseSim() {
+  running = false;
+  clearInterval(timer);
+  document.getElementById('btnRun').classList.remove('active');
+  document.getElementById('sysStatus').innerHTML = 'PAUSED';
+}
+
+function resetSim() {
+  pauseSim();
+  net = new Network();
+  state = Array(NUM).fill(0);
+  stepN = 0;
+  rasterHistory = [];
+  potentialHistory = Array.from({length:NUM}, () => []);
+  spikeTimestamps = [];
+  activeEdges = [];
+  nodeSpikeFlash = Array(NUM).fill(0);
+  document.getElementById('stepCount').textContent = '000000';
+  document.getElementById('spikeRate').textContent = '0.00';
+  document.getElementById('coherenceVal').textContent = '0.00';
+  document.getElementById('sysStatus').innerHTML = 'IDLE <span class="blink">_</span>';
+  cards.forEach((c,i) => {
+    document.getElementById('bar'+i).style.width = '0%';
+    document.getElementById('nodV'+i).textContent = '0.000';
+    document.getElementById('nodS'+i).textContent = 'IDLE';
+    document.getElementById('nodS'+i).style.color = 'var(--text-dim)';
+    document.getElementById('nodR'+i).textContent = '0';
+    c.style.borderColor = selectedNodes.has(i) ? COLORS[i] : COLORS[i]+'30';
+    c.style.boxShadow = 'none';
+  });
+}
+
+document.getElementById('btnRun').addEventListener('click', startSim);
+document.getElementById('btnPause').addEventListener('click', pauseSim);
+document.getElementById('btnStep').addEventListener('click', () => { if(!running) simStep(); });
+document.getElementById('btnReset').addEventListener('click', resetSim);
+
+// Parameter sliders
+document.getElementById('delaySlider').addEventListener('input', function() {
+  delayMs = +this.value;
+  document.getElementById('delayVal').textContent = delayMs+'ms';
+  if (running) { clearInterval(timer); timer = setInterval(simStep, delayMs); }
+});
+
+document.getElementById('noiseSlider').addEventListener('input', function() {
+  params.noise = this.value / 100;
+  document.getElementById('noiseVal').textContent = params.noise.toFixed(2);
+});
+
+document.getElementById('couplingSlider').addEventListener('input', function() {
+  params.coupling = this.value / 100;
+  document.getElementById('couplingVal').textContent = params.coupling.toFixed(2);
+});
+
+document.getElementById('threshSlider').addEventListener('input', function() {
+  params.thresh = this.value / 100;
+  document.getElementById('threshVal').textContent = params.thresh.toFixed(2);
+});
+
+document.getElementById('leakSlider').addEventListener('input', function() {
+  params.leak = this.value / 100;
+  document.getElementById('leakVal').textContent = params.leak.toFixed(2);
+});
+
+document.getElementById('refSlider').addEventListener('input', function() {
+  params.refPeriod = +this.value;
+  document.getElementById('refVal').textContent = params.refPeriod;
+});
+
+document.getElementById('biasSlider').addEventListener('input', function() {
+  params.bias = this.value / 100;
+  document.getElementById('biasVal').textContent = params.bias.toFixed(2);
+});
+</script>
+
+<!-- FALCONHUB-V2 -->
+<style>#fh2{position:fixed;right:10px;bottom:10px;z-index:99999;background:rgba(12,14,20,.92);color:#e8ecf4;border:1px solid #4a5568;border-radius:10px;padding:8px 10px;font:12px system-ui,sans-serif;max-width:320px;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+#fh2 b{display:block;margin-bottom:4px}#fh2 button,#fh2 select,#fh2 input{margin:2px;padding:4px 7px;border-radius:6px;border:1px solid #718096;background:#1a202c;color:#e8ecf4;font:12px system-ui}
+#fh2 button:focus-visible,#fh2 input:focus-visible,#fh2 select:focus-visible{outline:2px solid #90cdf4;outline-offset:1px}
+#fh2 .fh2note{opacity:.85;margin-top:4px;white-space:pre-wrap;max-height:120px;overflow:auto}
+#fh2banner{position:relative;z-index:99998;background:#744210;color:#fff7e0;padding:8px 14px;font:600 13px system-ui,sans-serif;text-align:center}
+@media (prefers-reduced-motion:reduce){#fh2 *,#fh2banner{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script>
+(function(){'use strict';
+var fh2SeedVal=null;
+function fh2Dl(name,content,type){var b=new Blob([content],{type:type||'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},2000);}
+function fh2Inputs(){var o={};document.querySelectorAll('input[id],select[id],textarea[id]').forEach(function(el){if(el.closest('#fh2'))return;o[el.id]=(el.type==='checkbox'||el.type==='radio')?el.checked:el.value;});return o;}
+function fh2ApplyInputs(o){if(!o||typeof o!=='object')throw new Error('inputs must be an object');Object.keys(o).forEach(function(id){var el=document.getElementById(id);if(!el||el.closest('#fh2'))return;var v=o[id];if(typeof v!=='string'&&typeof v!=='number'&&typeof v!=='boolean')return;if(el.type==='checkbox'||el.type==='radio')el.checked=!!v;else el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});}
+function fh2Metrics(){var o={};document.querySelectorAll('[id]').forEach(function(el){if(el.closest('#fh2')||el.children.length>3)return;var t=(el.textContent||'').trim();if(t&&t.length<=200)o[el.id]=t;});return o;}
+function fh2Base(tool,extra){var d={schema:'falconhub-v2',tool:tool,version:'2.0.0-falconhub.1',exportedAt:new Date().toISOString(),seed:fh2SeedVal,inputs:fh2Inputs(),metricsText:fh2Metrics()};if(extra)Object.keys(extra).forEach(function(k){d[k]=extra[k]});return d;}
+function fh2JSON(tool,extra){fh2Dl(tool+'-v2.json',JSON.stringify(fh2Base(tool,extra),null,2));}
+function fh2CSV(tool,rows){if(!rows||!rows.length){fh2Note('No rows to export yet.');return;}var keys=Object.keys(rows[0]);var esc=function(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};fh2Dl(tool+'-v2.csv',[keys.join(',')].concat(rows.map(function(r){return keys.map(function(k){return esc(r[k])}).join(',')})).join('\n'),'text/csv');}
+function fh2Import(cb){var i=document.createElement('input');i.type='file';i.accept='application/json,.json';i.onchange=function(){var f=i.files[0];if(!f)return;f.text().then(function(t){var d;try{d=JSON.parse(t)}catch(e){fh2Note('Import failed: not valid JSON.');return;}if(!d||typeof d!=='object'||d.schema!=='falconhub-v2'){fh2Note('Import failed: missing falconhub-v2 schema.');return;}try{cb(d);fh2Note('Imported OK.');}catch(e){fh2Note('Import failed: '+e.message);}});};i.click();}
+function fh2Seed(n){n=+n;if(!isFinite(n))throw new Error('seed must be a number');fh2SeedVal=n>>>0;var a=fh2SeedVal;Math.random=function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};fh2Note('Seed '+fh2SeedVal+' installed for Math.random. Reset/restart the lab to reproduce a run.');return fh2SeedVal;}
+var fh2Panel=document.createElement('div');fh2Panel.id='fh2';fh2Panel.setAttribute('role','region');fh2Panel.setAttribute('aria-label','FalconHub v2 tools');
+fh2Panel.innerHTML='<b>FalconHub v2 · Neuromesh</b><div id="fh2btns"></div><div class="fh2note" id="fh2note" aria-live="polite"></div>';
+document.body.appendChild(fh2Panel);
+var fh2BannerText='Note: the former \'coherence\' readout is a heuristic spike-rate score (average recent spikes, capped) — it does not measure phase synchrony/coherence.';
+if(fh2BannerText){var bn=document.createElement('div');bn.id='fh2banner';bn.setAttribute('role','note');bn.textContent=fh2BannerText;document.body.insertBefore(bn,document.body.firstChild);}
+function fh2Note(s){document.getElementById('fh2note').textContent=s;}
+function fh2Add(label,fn){var b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=function(){try{fn()}catch(e){fh2Note('Error: '+e.message)}};document.getElementById('fh2btns').appendChild(b);return b;}
+function fh2SeedUI(apply){var i=document.createElement('input');i.type='number';i.placeholder='seed';i.setAttribute('aria-label','Seed');i.style.width='80px';document.getElementById('fh2btns').appendChild(i);fh2Add('Apply seed',function(){if(apply)apply(i.value);else fh2Seed(i.value);});return i;}
+
+document.querySelectorAll('.status-label').forEach(function(el){if(el.textContent.trim()==='Coherence')el.textContent='Spike-rate score (heuristic)';});
+fh2SeedUI(function(v){fh2Seed(v);if(typeof resetSim==='function')resetSim();fh2Note('Seed applied and network reset. Press Run to reproduce.');});
+fh2Add('Fixed-step (250 ms/tick)',function(){var el=document.getElementById('delaySlider');if(el){el.value=250;el.dispatchEvent(new Event('input',{bubbles:true}));}fh2Note('Fixed timestep: one sim step per 250 ms tick. Note spike-rate window still uses wall-clock timestamps (see changelog).');});
+fh2Add('Export JSON',function(){fh2JSON('neuromesh',{stepN:stepN,params:params,spikeTimestamps:spikeTimestamps,potentialHistory:potentialHistory,spikeRateScore:document.getElementById('coherenceVal').textContent});});
+fh2Add('Export spikes CSV',function(){fh2CSV('neuromesh-spikes',spikeTimestamps.map(function(s){return{time_ms:s.t,node:s.node}}));});
+
+})();
+</script>
+<!-- /FALCONHUB-V2 -->
+</body>
+</html>
